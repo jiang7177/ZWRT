@@ -2,12 +2,6 @@ name: Build ZWRT SK-D840N
 
 on:
   workflow_dispatch:
-    inputs:
-      branch:
-        description: '源码分支（默认 master）'
-        required: true
-        default: 'master'
-        type: string
 
 permissions:
   contents: read
@@ -18,9 +12,7 @@ jobs:
     timeout-minutes: 360
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
-        with:
-          ref: ${{ inputs.branch }}
+        uses: actions/checkout@v5
 
       - name: Free disk space
         run: |
@@ -41,7 +33,7 @@ jobs:
             texinfo uglifyjs upx-ucl unzip vim wget xmlto xxd zlib1g-dev zstd
 
       - name: Cache downloads
-        uses: actions/cache@v4
+        uses: actions/cache@v5
         with:
           path: dl
           key: zwrt-dl-${{ runner.os }}-${{ github.run_id }}
@@ -67,7 +59,7 @@ jobs:
           make -j$(nproc) || make -j1 V=s
 
       - name: Upload firmware
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: ZWRT_SK-D840N_${{ github.run_number }}
           path: |
