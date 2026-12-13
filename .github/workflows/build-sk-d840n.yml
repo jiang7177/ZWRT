@@ -44,25 +44,56 @@ jobs:
           ./scripts/feeds update -a
           ./scripts/feeds install -a
 
+      - name: Set default LuCI theme to Argon
+        run: |
+          THEME_CFG="feeds/luci/modules/luci-base/root/etc/config/luci"
+          if [ -f "$THEME_CFG" ]; then
+            sed -i -E 's|^(option mediaurlbase /luci-static/)[^ ]+|\1argon|' "$THEME_CFG"
+            grep 'option mediaurlbase' "$THEME_CFG"
+          else
+            echo "::warning::luci-base config not found; theme will stay at default"
+          fi
+
       - name: Generate .config for SK-D840N
         run: |
           cat > .config <<'EOF'
           CONFIG_TARGET_zte=y
           CONFIG_TARGET_zte_zx279133=y
           CONFIG_TARGET_zte_zx279133_DEVICE_skyworth_sk-d840n=y
+          CONFIG_PACKAGE_luci-theme-argon=y
+          CONFIG_PACKAGE_docker=m
+          CONFIG_PACKAGE_dockerd=m
+          CONFIG_PACKAGE_docker-compose=m
+          CONFIG_PACKAGE_luci-app-dockerman=m
           EOF
           make defconfig
+          grep -E '^CONFIG_PACKAGE_(luci-theme-argon|luci-app-dockerman|docker|dockerd|docker-compose)=' .config
 
       - name: Build
         run: |
           make download -j8
           make -j$(nproc) || make -j1 V=s
 
+      - name: Verify docker packages were built
+        run: |
+          echo "Docker-related ipk count:"
+          find bin -name '*.ipk' \( -name 'docker*' -o -name 'containerd*' -o -name 'runc*' -o -name 'luci-app-dockerman*' -o -name 'kmod-veth*' \) | wc -l
+          find bin -name '*.ipk' \( -name 'docker*' -o -name 'containerd*' -o -name 'runc*' -o -name 'luci-app-dockerman*' -o -name 'kmod-veth*' \) | head -30
+
       - name: Upload firmware
         uses: actions/upload-artifact@v6
         with:
-          name: ZWRT_SK-D840N_${{ github.run_number }}
+          name: ZWRT_SK-D840N_firmware_${{ github.run_number }}
           path: |
             bin/targets/zte/zx279133/*.bin
             bin/targets/zte/zx279133/*.itb
           if-no-files-found: error
+
+      - name: Upload Docker ipk packages
+        uses: actions/upload-artifact@v6
+        with:
+          name: ZWRT_SK-D840N_docker_ipk_${{ github.run_number }}
+          path: |
+            bin/targets/zte/zx279133/packages/*.ipk
+            bin/packages/**/*.ipk
+          if-no-files-found: warn
