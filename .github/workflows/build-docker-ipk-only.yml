@@ -77,11 +77,19 @@ jobs:
           echo "--- selected docker packages ---"
           grep -E '^CONFIG_PACKAGE_(docker|dockerd|docker-compose|luci-app-dockerman|luci-theme-argon)=' .config
 
+      # 先完整构建 host 工具链和交叉工具链。
+      # 注意：直接跑 package/compile 不会自动构建全部 host 工具（如 sed），
+      # 缺少它们会导致 lua [host] 等包编译失败（Error 127）。
+      - name: Build host tools and toolchain
+        run: |
+          make download -j8
+          make -j$(nproc) tools/compile || make -j1 V=s tools/compile
+          make -j$(nproc) toolchain/compile || make -j1 V=s toolchain/compile
+
       # 只编译包，不执行 image 生成（省去 sysupgrade/initramfs 镜像制作）。
       # kmod（veth/ipt-nat 等）会随 dockerd 依赖被 defconfig 自动选中。
       - name: Build kernel modules and packages (no firmware image)
         run: |
-          make download -j8
           make -j$(nproc) target/linux/prepare
           # kmod 由 package/kernel/linux 生成，vermagic 需与设备内核一致
           make -j$(nproc) package/kernel/linux/compile || make -j1 V=s package/kernel/linux/compile
