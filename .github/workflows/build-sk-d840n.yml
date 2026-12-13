@@ -61,8 +61,8 @@ jobs:
           CONFIG_TARGET_zte_zx279133=y
           CONFIG_TARGET_zte_zx279133_DEVICE_skyworth_sk-d840n=y
           CONFIG_PACKAGE_luci-theme-argon=y
-      #   CONFIG_PACKAGE_docker=m
-      #   CONFIG_PACKAGE_dockerd=m
+          CONFIG_PACKAGE_docker=m
+          CONFIG_PACKAGE_dockerd=m
           CONFIG_PACKAGE_docker-compose=y
           CONFIG_PACKAGE_luci-app-dockerman=y
           CONFIG_DEVEL=y
