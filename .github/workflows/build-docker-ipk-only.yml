@@ -1,0 +1,105 @@
+name: Build ZWRT Docker IPK Only (SK-D840N)
+
+# 只编译 docker 全家桶及其依赖的 ipk，不生成 sysupgrade 固件镜像。
+# 关键：source_ref 必须填「当初编译当前固件时用的那个 commit SHA」，
+# 否则 kmod 的 vermagic 与设备内核不匹配，ipk 依然装不上。
+
+on:
+  workflow_dispatch:
+    inputs:
+      source_ref:
+        description: '源码 commit SHA（强烈建议填当初编译固件的 commit；留空则用当前分支最新）'
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  build-ipk:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 360
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+        with:
+          ref: ${{ inputs.source_ref || github.ref }}
+
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/lib/android /usr/local/share/boost
+
+      - name: Install dependencies
+        run: |
+          sudo apt-get update -y
+          sudo apt-get install -y --no-install-recommends \
+            ack antlr3 asciidoc autoconf automake autopoint binutils bison build-essential \
+            bzip2 ccache clang cmake cpio curl device-tree-compiler ecj fastjar flex gawk \
+            gettext gcc-multilib g++-multilib git gnutls-dev gperf haveged help2man intltool \
+            lib32gcc-s1 libc6-dev-i386 libelf-dev libglib2.0-dev libgmp3-dev libltdl-dev \
+            libmpc-dev libmpfr-dev libncurses-dev libpython3-dev libreadline-dev libssl-dev \
+            libtool libyaml-dev libz-dev lld llvm lrzsz mkisofs msmtp nano ninja-build \
+            p7zip p7zip-full patch pkgconf python3 python3-pip python3-ply python3-docutils \
+            python3-pyelftools qemu-utils re2c rsync scons squashfs-tools subversion swig \
+            texinfo uglifyjs upx-ucl unzip vim wget xmlto xxd zlib1g-dev zstd
+
+      - name: Cache downloads
+        uses: actions/cache@v5
+        with:
+          path: dl
+          key: zwrt-dl-${{ runner.os }}-${{ inputs.source_ref || github.sha }}
+          restore-keys: zwrt-dl-${{ runner.os }}-
+
+      - name: Install feeds
+        run: |
+          ./scripts/feeds update -a
+          ./scripts/feeds install -a
+
+      # 目标机型与内核相关选项必须和当初编译固件时一致，否则 vermagic 不匹配。
+      # 这里只额外把 docker 相关包设为 =m（只产 ipk，不进固件）。
+      - name: Generate .config for SK-D840N + Docker ipk only
+        run: |
+          cat > .config <<'EOF'
+          CONFIG_TARGET_zte=y
+          CONFIG_TARGET_zte_zx279133=y
+          CONFIG_TARGET_zte_zx279133_DEVICE_skyworth_sk-d840n=y
+          CONFIG_PACKAGE_docker=m
+          CONFIG_PACKAGE_dockerd=m
+          CONFIG_PACKAGE_docker-compose=m
+          CONFIG_PACKAGE_luci-app-dockerman=m
+          CONFIG_PACKAGE_luci-theme-argon=y
+          CONFIG_DEVEL=y
+          CONFIG_CCACHE=y
+          CONFIG_AUTOREMOVE=y
+          CONFIG_BPF_TOOLCHAIN_HOST=y
+          EOF
+          make defconfig
+          echo "--- selected docker packages ---"
+          grep -E '^CONFIG_PACKAGE_(docker|dockerd|docker-compose|luci-app-dockerman|luci-theme-argon)=' .config
+
+      # 只编译包，不执行 image 生成（省去 sysupgrade/initramfs 镜像制作）。
+      # kmod（veth/ipt-nat 等）会随 dockerd 依赖被 defconfig 自动选中。
+      - name: Build kernel modules and packages (no firmware image)
+        run: |
+          make download -j8
+          make -j$(nproc) target/linux/prepare
+          # kmod 由 package/kernel/linux 生成，vermagic 需与设备内核一致
+          make -j$(nproc) package/kernel/linux/compile || make -j1 V=s package/kernel/linux/compile
+          make -j$(nproc) package/compile || make -j1 V=s package/compile
+
+      - name: Verify and collect IPKs
+        run: |
+          mkdir -p docker-ipks
+          find bin/packages -name '*.ipk' -exec cp {} docker-ipks/ \;
+          echo "=== all built ipk ($(find docker-ipks -name '*.ipk' | wc -l)) ==="
+          echo "=== docker / kernel-module ipk ==="
+          find docker-ipks -name '*.ipk' | grep -Ei '(docker|containerd|runc|tini|luci-app-dockerman|kmod-veth|kmod-ipt|kmod-nf-|iptables|ip6tables|libip4tc|libip6tc|libxtables|ttyd|ucode-mod-socket)' | sort
+          echo "=== vermagic check (from kernel build) ==="
+          grep -r 'vermagic' build_dir/target-*/linux-*/linux-*/include/linux/vermagic.h 2>/dev/null | head -3 || true
+
+      - name: Upload all IPKs
+        uses: actions/upload-artifact@v6
+        with:
+          name: ZWRT_SK-D840N_docker_ipk_${{ github.run_number }}
+          path: docker-ipks/*.ipk
+          if-no-files-found: error
