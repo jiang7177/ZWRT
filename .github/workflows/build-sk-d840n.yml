@@ -63,8 +63,8 @@ jobs:
           CONFIG_PACKAGE_luci-theme-argon=y
           CONFIG_PACKAGE_docker=m
           CONFIG_PACKAGE_dockerd=m
-          CONFIG_PACKAGE_docker-compose=y
-          CONFIG_PACKAGE_luci-app-dockerman=y
+          CONFIG_PACKAGE_docker-compose=m
+          CONFIG_PACKAGE_luci-app-dockerman=m
           CONFIG_DEVEL=y
           CONFIG_CCACHE=y
           CONFIG_AUTOREMOVE=y
